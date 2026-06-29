@@ -1,12 +1,13 @@
 # agentonite
 
-agentonite is a Mac app that keeps track of your Claude Code sessions, prompts, and working directories so a crash, logout, or restart does not lose the thread.
-
+agentonite is a Mac app that keeps track of your Claude Code sessions, prompts, so that after a machine restart you can easily restore your tabs.
 <p align="center">
   <a href="https://github.com/neerajsingh0101/agentonite/releases/latest/download/agentonite-macos.dmg">
     <img src="./docs/assets/macos-badge.svg" alt="Download agentonite for macOS" width="180" />
   </a>
 </p>
+
+<img width="1442" height="726" alt="restore" src="https://github.com/user-attachments/assets/111d7a8b-4b01-4d1b-a494-eb2867f16bd8" />
 
 ## Features
 
