@@ -42,8 +42,17 @@ enum HookInstaller {
 
     /// Merge our two hooks into settings.json without clobbering anything. Idempotent.
     static func mergeSettings() throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+
+        // Many people keep ~/.claude/settings.json under a dotfile manager, so it's
+        // a symlink into their dotfiles repo. Write through to the real target: an
+        // atomic write onto the link path would replace the link with a plain file,
+        // and the next time the manager re-links, our hooks would silently vanish.
+        let target = resolveSymlink(settingsURL)
+
         var rootObj: [String: Any] = [:]
-        if let data = try? Data(contentsOf: settingsURL),
+        if let data = try? Data(contentsOf: target),
            let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
             rootObj = parsed
         }
@@ -54,8 +63,32 @@ enum HookInstaller {
         rootObj["hooks"] = hooks
 
         let out = try JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys])
-        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
-        try out.write(to: settingsURL, options: .atomic)
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Write in place (non-atomic) so the target's inode is preserved. This is
+        // correct for every layout: a plain file, a symlink (resolved above, and an
+        // in-place write keeps the link valid), and a hardlinked dotfile (every
+        // link sees the change). An atomic temp+rename would swap the inode and so
+        // sever a hardlink or, on the link path, replace the symlink with a plain
+        // file. settings.json is tiny, so losing crash-atomicity is a non-issue.
+        // We keep no .bak — the merge only adds our entries.
+        try out.write(to: target)
+    }
+
+    /// Follow a symlink (through relative links and chains) to its final path.
+    /// Returns the input unchanged when it isn't a symlink, so callers can always
+    /// write to the returned URL. Guards against symlink cycles.
+    static func resolveSymlink(_ url: URL) -> URL {
+        let fm = FileManager.default
+        var current = url.standardizedFileURL
+        var seen = Set<String>()
+        while seen.insert(current.path).inserted,
+              let dest = try? fm.destinationOfSymbolicLink(atPath: current.path) {
+            let destURL = (dest as NSString).isAbsolutePath
+                ? URL(fileURLWithPath: dest)
+                : current.deletingLastPathComponent().appendingPathComponent(dest)
+            current = destURL.standardizedFileURL
+        }
+        return current
     }
 
     /// Each hook event is an array of matcher-groups; each group has a "hooks" array.
