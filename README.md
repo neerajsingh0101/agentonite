@@ -48,17 +48,69 @@ open agentonite.app
 scripts/make-dmg.sh
 ```
 
-## Cutting a release
+## Signing key
 
-Sparkle updates are published from GitHub Releases. Before cutting the first release, add the private Sparkle signing key as a GitHub Actions secret named `SPARKLE_ED_PRIVATE_KEY`.
+Updates are only installable if they are signed with the one key installed copies
+trust. Each build carries a public key in its `Info.plist`, and Sparkle rejects an
+update signed by any other key — reporting that to users as nothing at all, so
+updates simply stop arriving.
+
+agentonite's key lives on the macOS keychain account **`com.neerajsingh.agentonite`**,
+and the app ships the public key `tsLfpMKlx9XZ7MwOqYWyjnXPzVYekR6Xpm9J+dGJbxM=`.
+The private key is also in the `SPARKLE_ED_PRIVATE_KEY` repository secret, which
+GitHub never shows back.
+
+Neither copy survives a new laptop. A fresh Mac has no key, and `generate_keys`
+quietly mints a *new* one; ship with that and every existing install stops
+updating. So keep a backup outside both:
 
 ```bash
-.build/artifacts/sparkle/Sparkle/bin/generate_keys \
-  --account com.neerajsingh.agentonite \
-  -x sparkle_private_key.txt
+# Back the key up — paste into a password manager, then clear the clipboard
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account com.neerajsingh.agentonite -x /tmp/k.key
+pbcopy < /tmp/k.key && rm -P /tmp/k.key
+
+# Confirm the local key is the one the app ships
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account com.neerajsingh.agentonite -p
 ```
 
-Use the contents of `sparkle_private_key.txt` as the secret value, then delete the file after adding the secret.
+### Restoring the key on a new Mac
+
+Releases keep working before you do any of this — CI signs with the repository
+secret, not with your keychain. This restores the local copy, and keeps you from
+minting a new key by accident.
+
+**Never run `generate_keys` without `--account`, and never accept a newly
+generated key.** Bare `generate_keys` reads a different, unrelated account, finds
+a key there, and reports nothing wrong.
+
+```bash
+xcode-select --install                    # Command Line Tools; no Xcode needed
+
+git clone git@github.com:neerajsingh0101/agentonite.git ~/code/neerajsingh0101/agentonite
+cd ~/code/neerajsingh0101/agentonite && swift build
+
+# Copy the key out of the password manager, then import it. The tr strips a
+# trailing newline the clipboard may add; the file must be the 44 base64 chars.
+pbpaste | tr -d '[:space:]' > /tmp/k.key \
+  && .build/artifacts/sparkle/Sparkle/bin/generate_keys --account com.neerajsingh.agentonite -f /tmp/k.key \
+  && rm -P /tmp/k.key
+
+# Must print exactly: tsLfpMKlx9XZ7MwOqYWyjnXPzVYekR6Xpm9J+dGJbxM=
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account com.neerajsingh.agentonite -p
+```
+
+That public key is safe to keep in the open — it already ships inside every copy
+of the app. That is what makes the check meaningful: if the printed value differs,
+stop, because the key in hand is not the one installed copies trust.
+
+If the key is ever lost from both places, it cannot be recovered. The only way
+forward is to publish a build carrying a new public key and have everyone install
+it by hand once — auto-update cannot cross that gap.
+
+## Cutting a release
+
+Sparkle updates are published from GitHub Releases, signed with the
+`SPARKLE_ED_PRIVATE_KEY` repository secret described above.
 
 To publish an update:
 
